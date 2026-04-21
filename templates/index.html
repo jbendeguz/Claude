@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OilTrack — Cotización del Petróleo</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg:        #060a14;
+      --surface:   rgba(255,255,255,0.04);
+      --border:    rgba(255,255,255,0.08);
+      --gold:      #f0a500;
+      --gold-dim:  rgba(240,165,0,0.15);
+      --orange:    #e05c00;
+      --up:        #22d47e;
+      --down:      #f24b4b;
+      --text:      #e8eaf0;
+      --muted:     #6b7280;
+      --radius:    18px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── animated background ── */
+    .bg-orbs {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    }
+    .orb {
+      position: absolute; border-radius: 50%;
+      filter: blur(120px); opacity: 0.18; animation: drift 18s ease-in-out infinite alternate;
+    }
+    .orb-1 { width: 600px; height: 600px; background: radial-gradient(circle, #f0a500, transparent); top: -200px; left: -150px; animation-delay: 0s; }
+    .orb-2 { width: 500px; height: 500px; background: radial-gradient(circle, #e05c00, transparent); bottom: -150px; right: -100px; animation-delay: -6s; }
+    .orb-3 { width: 400px; height: 400px; background: radial-gradient(circle, #1a6fff, transparent); top: 40%; left: 50%; transform: translate(-50%,-50%); animation-delay: -12s; }
+
+    @keyframes drift {
+      from { transform: translate(0, 0) scale(1); }
+      to   { transform: translate(40px, 30px) scale(1.1); }
+    }
+
+    /* ── layout ── */
+    .page { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; padding: 0 24px 60px; }
+
+    /* ── header ── */
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 32px 0 40px; gap: 16px; flex-wrap: wrap;
+    }
+    .logo { display: flex; align-items: center; gap: 14px; }
+    .logo-icon {
+      width: 52px; height: 52px; border-radius: 14px;
+      background: linear-gradient(135deg, var(--gold), var(--orange));
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px; box-shadow: 0 0 30px rgba(240,165,0,0.4);
+    }
+    .logo-text h1 { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.5px; }
+    .logo-text p  { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+
+    .header-meta { text-align: right; }
+    .updated-label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+    #updated-time  { font-size: 0.85rem; color: var(--gold); margin-top: 4px; }
+
+    /* ── price cards ── */
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin-bottom: 28px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 30px;
+      position: relative; overflow: hidden;
+      transition: transform 0.3s ease, box-shadow 0.3s ease;
+    }
+    .card:hover { transform: translateY(-4px); box-shadow: 0 20px 60px rgba(0,0,0,0.4); }
+    .card::before {
+      content: ''; position: absolute; inset: 0;
+      background: linear-gradient(135deg, var(--gold-dim) 0%, transparent 60%);
+      pointer-events: none;
+    }
+
+    .card-label {
+      font-size: 0.72rem; text-transform: uppercase; letter-spacing: 1.5px;
+      color: var(--muted); margin-bottom: 6px;
+    }
+    .card-name { font-size: 1rem; font-weight: 600; margin-bottom: 20px; }
+    .card-price { font-size: 3rem; font-weight: 800; line-height: 1; letter-spacing: -2px; }
+    .card-price span.unit { font-size: 1.1rem; font-weight: 400; color: var(--muted); margin-right: 4px; letter-spacing: 0; }
+
+    .card-change {
+      display: inline-flex; align-items: center; gap: 6px;
+      margin-top: 10px; padding: 4px 12px; border-radius: 999px;
+      font-size: 0.88rem; font-weight: 600;
+    }
+    .card-change.up   { background: rgba(34,212,126,0.12); color: var(--up); }
+    .card-change.down { background: rgba(242,75,75,0.12);  color: var(--down); }
+
+    .card-stats {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+      margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--border);
+    }
+    .stat-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+    .stat-value { font-size: 0.95rem; font-weight: 600; margin-top: 3px; }
+
+    .card-glow {
+      position: absolute; bottom: -40px; right: -40px;
+      width: 160px; height: 160px; border-radius: 50%;
+      background: radial-gradient(circle, var(--gold-dim), transparent);
+      pointer-events: none;
+    }
+
+    /* ── spread badge ── */
+    .spread-row {
+      display: flex; justify-content: center; margin-bottom: 28px;
+    }
+    .spread-badge {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 999px; padding: 10px 22px;
+      font-size: 0.85rem; display: flex; align-items: center; gap: 10px;
+    }
+    .spread-badge strong { color: var(--gold); }
+
+    /* ── chart panel ── */
+    .chart-panel {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 28px 30px;
+      margin-bottom: 24px;
+    }
+    .chart-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 24px; flex-wrap: wrap; gap: 12px;
+    }
+    .chart-title { font-size: 1rem; font-weight: 600; }
+    .chart-subtitle { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
+
+    .legend { display: flex; gap: 20px; }
+    .legend-item { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .legend-dot.wti   { background: var(--gold); }
+    .legend-dot.brent { background: #60a5fa; }
+
+    .chart-wrap { position: relative; height: 340px; }
+
+    /* ── mini candlestick table ── */
+    .table-panel {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 28px 30px;
+    }
+    .table-title { font-size: 1rem; font-weight: 600; margin-bottom: 20px; }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .data-table th {
+      text-align: left; color: var(--muted); font-size: 0.7rem;
+      text-transform: uppercase; letter-spacing: 1px;
+      padding: 0 12px 12px; border-bottom: 1px solid var(--border);
+    }
+    .data-table td { padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .data-table tr:last-child td { border-bottom: none; }
+    .data-table tr:hover td { background: rgba(255,255,255,0.03); }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .pill.up   { background: rgba(34,212,126,0.12); color: var(--up); }
+    .pill.down { background: rgba(242,75,75,0.12);  color: var(--down); }
+
+    /* ── footer ── */
+    footer {
+      text-align: center; padding-top: 40px;
+      font-size: 0.75rem; color: var(--muted); line-height: 1.8;
+    }
+
+    /* ── refresh ring ── */
+    .refresh-ring {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 0.78rem; color: var(--muted);
+    }
+    .ring {
+      width: 18px; height: 18px; position: relative;
+    }
+    .ring svg { width: 18px; height: 18px; transform: rotate(-90deg); }
+    .ring circle {
+      fill: none; stroke: var(--gold); stroke-width: 2.5;
+      stroke-linecap: round;
+      stroke-dasharray: 50;
+      stroke-dashoffset: 50;
+      transition: stroke-dashoffset 1s linear;
+    }
+
+    /* ── skeleton ── */
+    .skeleton { animation: shimmer 1.5s infinite; }
+    @keyframes shimmer {
+      0%   { opacity: 0.4; }
+      50%  { opacity: 0.8; }
+      100% { opacity: 0.4; }
+    }
+
+    /* ── responsive ── */
+    @media (max-width: 640px) {
+      .card-price { font-size: 2.2rem; }
+      header { padding: 20px 0 28px; }
+      .chart-wrap { height: 240px; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="bg-orbs">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+</div>
+
+<div class="page">
+
+  <!-- header -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🛢</div>
+      <div class="logo-text">
+        <h1>OilTrack</h1>
+        <p>Cotización del Petróleo en Tiempo Real</p>
+      </div>
+    </div>
+    <div class="header-meta">
+      <div class="updated-label">Última actualización</div>
+      <div id="updated-time">—</div>
+      <div class="refresh-ring" style="justify-content:flex-end;margin-top:6px;">
+        <div class="ring"><svg viewBox="0 0 20 20"><circle id="ring-circle" cx="10" cy="10" r="8"/></svg></div>
+        <span id="refresh-countdown">Actualizando…</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- price cards -->
+  <div class="cards">
+    <!-- WTI -->
+    <div class="card" id="card-wti">
+      <div class="card-label">Petróleo Crudo</div>
+      <div class="card-name">WTI — West Texas Intermediate</div>
+      <div class="card-price"><span class="unit">$</span><span id="wti-price" class="skeleton">——.——</span></div>
+      <div id="wti-change" class="card-change up"><span>▲</span><span>—.——%</span></div>
+      <div class="card-stats">
+        <div><div class="stat-label">Máximo (día)</div><div class="stat-value" id="wti-high">—</div></div>
+        <div><div class="stat-label">Mínimo (día)</div><div class="stat-value" id="wti-low">—</div></div>
+      </div>
+      <div class="card-glow"></div>
+    </div>
+
+    <!-- Brent -->
+    <div class="card" id="card-brent">
+      <div class="card-label">Petróleo Crudo</div>
+      <div class="card-name">Brent — ICE Futures Europe</div>
+      <div class="card-price"><span class="unit">$</span><span id="brent-price" class="skeleton">——.——</span></div>
+      <div id="brent-change" class="card-change up"><span>▲</span><span>—.——%</span></div>
+      <div class="card-stats">
+        <div><div class="stat-label">Máximo (día)</div><div class="stat-value" id="brent-high">—</div></div>
+        <div><div class="stat-label">Mínimo (día)</div><div class="stat-value" id="brent-low">—</div></div>
+      </div>
+      <div class="card-glow"></div>
+    </div>
+  </div>
+
+  <!-- spread -->
+  <div class="spread-row">
+    <div class="spread-badge">
+      Diferencial Brent–WTI: <strong id="spread">—</strong>
+      &nbsp;·&nbsp; Los precios están en USD por barril (bbl)
+    </div>
+  </div>
+
+  <!-- chart -->
+  <div class="chart-panel">
+    <div class="chart-header">
+      <div>
+        <div class="chart-title">Historial de Precios — Últimos 30 días</div>
+        <div class="chart-subtitle">Precios de cierre diario en USD/bbl</div>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot wti"></div><span>WTI</span></div>
+        <div class="legend-item"><div class="legend-dot brent"></div><span>Brent</span></div>
+      </div>
+    </div>
+    <div class="chart-wrap"><canvas id="priceChart"></canvas></div>
+  </div>
+
+  <!-- table -->
+  <div class="table-panel">
+    <div class="table-title">WTI — Últimas sesiones</div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Apertura</th>
+          <th>Cierre</th>
+          <th>Máximo</th>
+          <th>Mínimo</th>
+          <th>Variación</th>
+        </tr>
+      </thead>
+      <tbody id="table-body">
+        <tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">Cargando datos…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <footer>
+    Datos proporcionados por Yahoo Finance · Futuros de petróleo: CL=F (WTI) &amp; BZ=F (Brent)<br>
+    Solo con fines informativos. No constituye asesoramiento financiero.
+  </footer>
+
+</div>
+
+<script>
+  const REFRESH_INTERVAL = 5 * 60; // seconds
+  let chart = null;
+  let countdown = REFRESH_INTERVAL;
+
+  /* ── ring countdown ── */
+  const ringCircle = document.getElementById('ring-circle');
+  const CIRCUMFERENCE = 2 * Math.PI * 8; // r=8
+  ringCircle.style.strokeDasharray = CIRCUMFERENCE;
+
+  function updateRing(secondsLeft) {
+    const fraction = secondsLeft / REFRESH_INTERVAL;
+    ringCircle.style.strokeDashoffset = CIRCUMFERENCE * (1 - fraction);
+    const m = Math.floor(secondsLeft / 60);
+    const s = String(secondsLeft % 60).padStart(2, '0');
+    document.getElementById('refresh-countdown').textContent = `Próxima recarga en ${m}:${s}`;
+  }
+
+  setInterval(() => {
+    countdown--;
+    if (countdown <= 0) { countdown = REFRESH_INTERVAL; fetchPrices(); }
+    updateRing(countdown);
+  }, 1000);
+
+  /* ── sign helper ── */
+  function signed(v) { return v >= 0 ? `▲ +${v}%` : `▼ ${v}%`; }
+
+  /* ── set card change badge ── */
+  function setChange(id, change, changeAbs) {
+    const el = document.getElementById(id);
+    const up = change >= 0;
+    el.className = `card-change ${up ? 'up' : 'down'}`;
+    el.innerHTML = `<span>${up ? '▲' : '▼'}</span><span>${up ? '+' : ''}${change}% (${up ? '+' : ''}$${changeAbs})</span>`;
+  }
+
+  /* ── build chart ── */
+  function buildChart(wtiHistory, brentHistory) {
+    const labels = wtiHistory.map(d => d.date);
+    const wtiClose = wtiHistory.map(d => d.close);
+    const brentClose = brentHistory.map(d => d.close);
+
+    const ctx = document.getElementById('priceChart').getContext('2d');
+
+    const wtiGrad = ctx.createLinearGradient(0, 0, 0, 340);
+    wtiGrad.addColorStop(0, 'rgba(240,165,0,0.3)');
+    wtiGrad.addColorStop(1, 'rgba(240,165,0,0)');
+
+    const brentGrad = ctx.createLinearGradient(0, 0, 0, 340);
+    brentGrad.addColorStop(0, 'rgba(96,165,250,0.25)');
+    brentGrad.addColorStop(1, 'rgba(96,165,250,0)');
+
+    if (chart) { chart.data.labels = labels; chart.data.datasets[0].data = wtiClose; chart.data.datasets[1].data = brentClose; chart.update('active'); return; }
+
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          {
+            label: 'WTI',
+            data: wtiClose,
+            borderColor: '#f0a500',
+            backgroundColor: wtiGrad,
+            borderWidth: 2.5,
+            pointRadius: 0,
+            pointHoverRadius: 6,
+            pointHoverBackgroundColor: '#f0a500',
+            tension: 0.4,
+            fill: true,
+          },
+          {
+            label: 'Brent',
+            data: brentClose,
+            borderColor: '#60a5fa',
+            backgroundColor: brentGrad,
+            borderWidth: 2.5,
+            pointRadius: 0,
+            pointHoverRadius: 6,
+            pointHoverBackgroundColor: '#60a5fa',
+            tension: 0.4,
+            fill: true,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: 'rgba(10,15,28,0.92)',
+            borderColor: 'rgba(255,255,255,0.1)',
+            borderWidth: 1,
+            titleColor: '#9ca3af',
+            bodyColor: '#e8eaf0',
+            padding: 12,
+            callbacks: {
+              label: ctx => ` ${ctx.dataset.label}: $${ctx.parsed.y.toFixed(2)}`,
+            },
+          },
+        },
+        scales: {
+          x: {
+            grid: { color: 'rgba(255,255,255,0.04)', drawBorder: false },
+            ticks: {
+              color: '#6b7280', maxTicksLimit: 8, font: { size: 11 },
+              callback: (_, i, arr) => {
+                const d = labels[i];
+                if (!d) return '';
+                const [,m,day] = d.split('-');
+                return `${day}/${m}`;
+              },
+            },
+          },
+          y: {
+            position: 'right',
+            grid: { color: 'rgba(255,255,255,0.06)', drawBorder: false },
+            ticks: { color: '#6b7280', font: { size: 11 }, callback: v => `$${v}` },
+          },
+        },
+      },
+    });
+  }
+
+  /* ── build table ── */
+  function buildTable(history) {
+    const rows = [...history].reverse().slice(0, 10);
+    const tbody = document.getElementById('table-body');
+    tbody.innerHTML = rows.map(d => {
+      const diff = (d.close - d.open).toFixed(2);
+      const pct  = (((d.close - d.open) / d.open) * 100).toFixed(2);
+      const up   = d.close >= d.open;
+      return `<tr>
+        <td>${d.date}</td>
+        <td>$${d.open}</td>
+        <td><strong>$${d.close}</strong></td>
+        <td style="color:#22d47e">$${d.high}</td>
+        <td style="color:#f24b4b">$${d.low}</td>
+        <td><span class="pill ${up ? 'up' : 'down'}">${up ? '+' : ''}${diff} (${up ? '+' : ''}${pct}%)</span></td>
+      </tr>`;
+    }).join('');
+  }
+
+  /* ── fetch ── */
+  async function fetchPrices() {
+    try {
+      const res = await fetch('/api/prices');
+      const data = await res.json();
+
+      const { wti, brent } = data;
+
+      // WTI card
+      document.getElementById('wti-price').textContent = wti.current.toFixed(2);
+      document.getElementById('wti-price').classList.remove('skeleton');
+      document.getElementById('wti-high').textContent = `$${wti.high}`;
+      document.getElementById('wti-low').textContent  = `$${wti.low}`;
+      setChange('wti-change', wti.change, wti.change_abs);
+
+      // Brent card
+      document.getElementById('brent-price').textContent = brent.current.toFixed(2);
+      document.getElementById('brent-price').classList.remove('skeleton');
+      document.getElementById('brent-high').textContent = `$${brent.high}`;
+      document.getElementById('brent-low').textContent  = `$${brent.low}`;
+      setChange('brent-change', brent.change, brent.change_abs);
+
+      // Spread
+      const spread = (brent.current - wti.current).toFixed(2);
+      document.getElementById('spread').textContent = `$${spread > 0 ? '+' + spread : spread}/bbl`;
+
+      // Updated time
+      document.getElementById('updated-time').textContent = data.updated_at;
+
+      // Chart + table
+      if (wti.history.length && brent.history.length) {
+        buildChart(wti.history, brent.history);
+        buildTable(wti.history);
+      }
+
+      countdown = REFRESH_INTERVAL;
+      updateRing(countdown);
+
+    } catch (err) {
+      console.error('Error fetching prices:', err);
+    }
+  }
+
+  // Initial load
+  fetchPrices();
+  updateRing(countdown);
+</script>
+</body>
+</html>
